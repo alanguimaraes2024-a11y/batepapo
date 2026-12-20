@@ -118,6 +118,41 @@ h1 span{color:var(--gold)}
   </section>
 </div>
 
+<script>
+/* sala ao vivo via WebSocket (substitui window.claude.use('room') fora do Claude) */
+(function(){
+  if(window.claude&&window.claude.use) return;
+  var url=(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws';
+  var ws=null, myId=null, peers={}, connCbs=[], peerCbs=[], ok=false, wanted=false;
+  function emit(){ var l=list(); peerCbs.forEach(function(f){ try{f({peers:l});}catch(e){} }); }
+  function list(){ return Object.keys(peers).map(function(id){ return {peer:id,isMe:id===myId,sameTab:id===myId,presence:peers[id]}; }); }
+  function setOk(v){ ok=v; connCbs.forEach(function(f){ try{f(v);}catch(e){} }); }
+  function open(){
+    ws=new WebSocket(url);
+    ws.onopen=function(){ setOk(true); };
+    ws.onmessage=function(e){
+      var m; try{m=JSON.parse(e.data);}catch(x){return;}
+      if(m.t==='hello'){ myId=m.id; peers={}; m.peers.forEach(function(p){ peers[p.peer]=p.presence; }); }
+      else if(m.t==='update'){ peers[m.peer]=m.presence; }
+      else if(m.t==='leave'){ delete peers[m.peer]; }
+      emit();
+    };
+    ws.onclose=function(){ peers={}; if(ok) setOk(false); emit(); setTimeout(open,2000); };
+    ws.onerror=function(){ try{ws.close();}catch(x){} };
+  }
+  var room={
+    connected:function(){ return ok; },
+    onConnection:function(f){ connCbs.push(f); },
+    onPeers:function(f){ peerCbs.push(f); },
+    peers:function(){ return list(); },
+    presence:function(p){
+      if(ws&&ws.readyState===1) ws.send(JSON.stringify({t:'presence',p:p}));
+      return Promise.resolve();
+    }
+  };
+  window.claude={use:function(n){ if(!wanted){ wanted=true; open(); } return Promise.resolve(room); }};
+})();
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (function(){
